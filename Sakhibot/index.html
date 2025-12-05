@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice RAG Chatbot</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #fafafa;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      height: 100vh;
+      margin: 0;
+      padding-top: 40px;
+    }
+    .chat-container {
+      width: 90%;
+      max-width: 600px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      padding: 20px;
+    }
+    .messages {
+      height: 400px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 20px;
+      background-color: #f9f9f9;
+    }
+    .message {
+      margin-bottom: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      line-height: 1.4;
+    }
+    .user {
+      background-color: #dcf8c6;
+      align-self: flex-end;
+    }
+    .bot {
+      background-color: #f1f0f0;
+      align-self: flex-start;
+    }
+    .input-section {
+      display: flex;
+      gap: 10px;
+    }
+    input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+    }
+    button {
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    button:hover {
+      background-color: #45a049;
+    }
+    #micBtn {
+      background-color: #ff5252;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat-container">
+    <h2>Voice-Enabled Chatbot</h2>
+    <div class="messages" id="messages"></div>
+
+    <div class="input-section">
+      <input id="userInput" type="text" placeholder="Type your message here..." />
+      <button onclick="sendText()">Send</button>
+      <button id="micBtn" onclick="toggleRecording()">🎤</button>
+    </div>
+  </div>
+
+  <script>
+    const backendUrl = "http://127.0.0.1:5000";
+    let mediaRecorder;
+    let audioChunks = [];
+    let isRecording = false;
+
+    const messagesDiv = document.getElementById("messages");
+    const userInput = document.getElementById("userInput");
+    const micBtn = document.getElementById("micBtn");
+
+    function appendMessage(sender, text) {
+      const msgDiv = document.createElement("div");
+      msgDiv.classList.add("message", sender);
+      msgDiv.textContent = text;
+      messagesDiv.appendChild(msgDiv);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    async function sendText() {
+      const text = userInput.value.trim();
+      if (!text) return;
+      appendMessage("user", text);
+      userInput.value = "";
+
+      try {
+        const res = await fetch(`${backendUrl}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text }),
+        });
+        const data = await res.json();
+
+        if (data.response) {
+          appendMessage("bot", data.response);
+          playAudio(`${backendUrl}/${data.audio_file}`);
+        } else {
+          appendMessage("bot", "No response received.");
+        }
+      } catch (err) {
+        console.error(err);
+        appendMessage("bot", "Error connecting to the server.");
+      }
+    }
+
+    async function toggleRecording() {
+      if (isRecording) {
+        mediaRecorder.stop();
+        micBtn.textContent = "🎤";
+        isRecording = false;
+      } else {
+        audioChunks = [];
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
+        mediaRecorder.onstop = sendAudio;
+        mediaRecorder.start();
+        micBtn.textContent = "⏹️";
+        isRecording = true;
+      }
+    }
+
+    async function sendAudio() {
+      const blob = new Blob(audioChunks, { type: "audio/webm" });
+      const formData = new FormData();
+      formData.append("audio", blob, "input.webm");
+
+      appendMessage("user", "(Listening...)");
+
+      try {
+        const res = await fetch(`${backendUrl}/chat`, { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (data.query) appendMessage("user", "You said: " + data.query);
+        if (data.response) {
+          appendMessage("bot", data.response);
+          playAudio(`${backendUrl}/${data.audio_file}`);
+        } else {
+          appendMessage("bot", "No response received.");
+        }
+      } catch (err) {
+        console.error("Error sending audio:", err);
+        appendMessage("bot", "Audio upload failed.");
+      }
+    }
+
+    function playAudio(url) {
+      const audio = new Audio(url);
+      audio.play().catch(err => console.error("Audio playback error:", err));
+    }
+  </script>
+</body>
+</html>
